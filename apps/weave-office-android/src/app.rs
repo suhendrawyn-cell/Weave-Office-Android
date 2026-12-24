@@ -197,7 +197,14 @@ impl Shell {
     fn track_modifiers(&mut self, raw: &mut egui::RawInput) {
         let mut changed = false;
         for event in &mut raw.events {
-            let egui::Event::Key { key, pressed, modifiers, .. } = event else { continue };
+            let egui::Event::Key { key, physical_key, pressed, modifiers, .. } = event else { continue };
+            // Some Android keyboard layouts report a printable logical key for navigation
+            // keys. The physical key is authoritative for cursor movement.
+            if let Some(physical) = physical_key {
+                if matches!(physical, egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown) {
+                    *key = *physical;
+                }
+            }
             *modifiers = self.modifiers;
             let mut state = self.modifiers;
             match key {
