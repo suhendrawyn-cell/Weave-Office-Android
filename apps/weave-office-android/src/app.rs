@@ -203,15 +203,6 @@ impl Shell {
         for event in &mut raw.events {
             let egui::Event::Key { key, physical_key, pressed, repeat, modifiers, .. } = event else { continue };
 
-            // Android keyboards can send a repeated DOWN while Ctrl+V is held. Editors
-            // execute Paste for every pressed shortcut event, so ignore repeats for this
-            // non-repeatable command while retaining repeat for navigation and typing.
-            if *pressed && *repeat && self.modifiers.ctrl && *key == egui::Key::V {
-                tracing::debug!("Ignoring repeated physical Ctrl+V event");
-                *pressed = false;
-                continue;
-            }
-
             // Some Android keyboard layouts report a printable logical key for navigation
             // keys. Prefer the physical arrow key whenever Android supplies one.
             if let Some(physical) = physical_key {
@@ -238,6 +229,20 @@ impl Shell {
                 changed = true;
             }
         }
+        // Filter only after modifiers have been stamped onto events above. This removes
+        // Android key-repeat DOWN events for Ctrl+V entirely (a fake RELEASE would be unsafe).
+        raw.events.retain(|event| {
+            !matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::V,
+                    pressed: true,
+                    repeat: true,
+                    modifiers,
+                    ..
+                } if modifiers.ctrl
+            )
+        });
         if changed {
             raw.events.push(egui::Event::ModifiersChanged(self.modifiers));
         }
