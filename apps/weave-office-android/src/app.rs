@@ -197,6 +197,16 @@ impl Shell {
     fn track_modifiers(&mut self, raw: &mut egui::RawInput) {
         let mut changed = false;
         for event in &mut raw.events {
+            // Android can stop delivering key-up events when the app loses focus (for example,
+            // when the notification shade or an external window takes over). Never let a
+            // modifier remain logically pressed after that transition.
+            if matches!(event, egui::Event::WindowFocused(false)) {
+                if self.modifiers != egui::Modifiers::default() {
+                    self.modifiers = egui::Modifiers::default();
+                    changed = true;
+                }
+                continue;
+            }
             let egui::Event::Key { key, pressed, modifiers, .. } = event else { continue };
             *modifiers = self.modifiers;
             let mut state = self.modifiers;
