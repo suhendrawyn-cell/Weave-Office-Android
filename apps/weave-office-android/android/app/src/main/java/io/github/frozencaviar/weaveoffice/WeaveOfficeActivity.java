@@ -55,6 +55,8 @@ public class WeaveOfficeActivity extends GameActivity {
     private static final int REQ_SAVE = 1002;
 
     private File bridge;
+    /** Invalidates in-flight clipboard image reads when the clipboard changes. */
+    private volatile long clipboardGeneration = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private long pendingId = -1;
@@ -378,20 +380,26 @@ public class WeaveOfficeActivity extends GameActivity {
 
     // ---- Clipboard -------------------------------------------------------------------------
 
-    /** Publish the system clipboard's text to the bridge (the app's paste reads it). */
+    /** Publish text and, when available, an image URI from the system clipboard. */
     private void writeClipboard() {
         android.content.ClipboardManager clipboard =
                 (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (clipboard == null) {
             return;
         }
+        final long generation = ++clipboardGeneration;
         String text = "";
         ClipData clip = clipboard.getPrimaryClip();
-        if (clip != null && clip.getItemCount() > 0) {
+        Uri imageUri = findClipboardImageUri(clip);
+        if (clip != null && clip.getItemCount() > 0 && imageUri == null) {
             CharSequence value = clip.getItemAt(0).coerceToText(this);
             if (value != null) {
                 text = value.toString();
             }
+        }
+        if (imageUri != null) {
+            // A copied image is not text, even when Android can coerce its URI to a string.
+            text = "";
         }
         try {
             File tmp = new File(bridge, "clip.txt.tmp");
@@ -402,7 +410,103 @@ public class WeaveOfficeActivity extends GameActivity {
                 Log.w(TAG, "clipboard: rename failed");
             }
         } catch (Exception e) {
-            Log.e(TAG, "clipboard", e);
+            Log.e(TAG, "clipboard text", e);
+        }
+
+        File picture = new File(bridge, "clip-picture.bin");
+        if (imageUri == null) {
+            //noinspection ResultOfMethodCallIgnored
+            picture.delete();
+            //noinspection ResultOfMethodCallIgnored
+            new File(bridge, "clip-picture.bin.tmp").delete();
+        } else {
+            // Don't let an image from the previous clipboard entry survive while this one loads.
+            //noinspection ResultOfMethodCallIgnored
+            picture.delete();
+            final Uri source = imageUri;
+            io.execute(() -> writeClipboardPicture(source, generation));
+        }
+    }
+
+    /**
+     * Find an image URI anywhere in the Android clip. Some providers put the image after a
+     * textual label, and some expose the stream through an Intent item rather than getUri().
+     */
+    private Uri findClipboardImageUri(ClipData clip) {
+        if (clip == null) {
+            return null;
+        }
+        android.content.ClipDescription description = clip.getDescription();
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            ClipData.Item item = clip.getItemAt(i);
+            Uri candidate = item.getUri();
+            if (candidate == null && item.getIntent() != null) {
+                try {
+                    candidate = item.getIntent().getParcelableExtra(Intent.EXTRA_STREAM);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "clipboard image intent", e);
+                }
+            }
+            if (candidate == null && item.getText() != null) {
+                String value = item.getText().toString().trim();
+                if (value.startsWith("content://")) {
+                    candidate = Uri.parse(value);
+                }
+            }
+            if (candidate == null || !"content".equalsIgnoreCase(candidate.getScheme())) {
+                continue;
+            }
+            String type = null;
+            try {
+                type = getContentResolver().getType(candidate);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "clipboard image type", e);
+            }
+            boolean imageType = type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("image/");
+            boolean imageDescription = description != null && description.hasMimeType("image/*");
+            if (imageType || imageDescription) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** Stage an Android clipboard image URI for Rust; never read an unbounded image into memory. */
+    private void writeClipboardPicture(Uri uri, long generation) {
+        File tmp = new File(bridge, "clip-picture-" + generation + ".tmp");
+        File dest = new File(bridge, "clip-picture.bin");
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(tmp)) {
+            if (in == null) {
+                throw new IOException("clipboard image provider returned no data");
+            }
+            copyLimited(in, out, 200L << 20);
+            // A newer clipboard event may have arrived while the provider was streaming.
+            // Never publish stale bytes over the newer clipboard entry.
+            if (generation != clipboardGeneration) {
+                return;
+            }
+            if (!tmp.renameTo(dest)) {
+                throw new IOException("couldn't publish clipboard image");
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "clipboard image", e);
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+    }
+
+    private static void copyLimited(InputStream in, OutputStream out, long limit) throws IOException {
+        byte[] buffer = new byte[64 * 1024];
+        long total = 0;
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            total += n;
+            if (total > limit) {
+                throw new IOException("clipboard image exceeds 200 MB");
+            }
+            out.write(buffer, 0, n);
         }
     }
 

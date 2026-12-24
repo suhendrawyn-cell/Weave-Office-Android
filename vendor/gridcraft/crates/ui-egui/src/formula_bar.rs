@@ -544,7 +544,10 @@ fn editor_arrow_keys(
         ed.ac_index = if down { (ed.ac_index + 1) % n } else { (ed.ac_index + n - 1) % n };
         return (action, false);
     }
-    if !ed.enter_mode || (!up && !down && !left && !right) || ed.from_formula_bar {
+    // In-cell text editing owns the arrows: move the caret in ordinary text even when
+    // the edit began by typing (Enter mode). Only formulas at a reference insertion point
+    // use arrows to point at another cell. Formula-bar editing always keeps caret navigation.
+    if !ed.enter_mode || !ed.from_formula_bar && !ed.can_point() || (!up && !down && !left && !right) || ed.from_formula_bar {
         return (action, false);
     }
     let (dr, dc) = if up {

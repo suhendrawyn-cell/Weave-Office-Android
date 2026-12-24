@@ -61,6 +61,10 @@ fn run(android: AndroidApp) -> Result<(), String> {
             let bridge = bridge.clone();
             Box::new(move || bridge.clipboard_revision())
         },
+        get_picture: {
+            let bridge = bridge.clone();
+            Box::new(move || bridge.clipboard_picture())
+        },
     });
     weave_office::file_dialog::android::install(weave_office::file_dialog::android::Picker {
         request: {
@@ -197,7 +201,30 @@ impl Shell {
     fn track_modifiers(&mut self, raw: &mut egui::RawInput) {
         let mut changed = false;
         for event in &mut raw.events {
-            let egui::Event::Key { key, pressed, modifiers, .. } = event else { continue };
+            let egui::Event::Key { key, physical_key, pressed, repeat, modifiers, .. } = event else { continue };
+
+            // Diagnostic: record Android arrow-key events before normalization so we can
+            // distinguish missing platform events from incorrect logical-key mapping.
+            if matches!(*key, egui::Key::ArrowLeft | egui::Key::ArrowRight)
+                || matches!(physical_key, Some(egui::Key::ArrowLeft | egui::Key::ArrowRight))
+            {
+                log::info!(
+                    "android-arrow before: logical={key:?} physical={physical_key:?} pressed={pressed} repeat={repeat}"
+                );
+            }
+
+            // Some Android keyboard layouts report a printable logical key for navigation
+            // keys. Prefer the physical arrow key whenever Android supplies one.
+            if let Some(physical) = physical_key {
+                if matches!(physical, egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown) {
+                    *key = *physical;
+                }
+            }
+            if matches!(*key, egui::Key::ArrowLeft | egui::Key::ArrowRight) {
+                log::info!(
+                    "android-arrow after: logical={key:?} physical={physical_key:?} pressed={pressed} repeat={repeat}"
+                );
+            }
             *modifiers = self.modifiers;
             let mut state = self.modifiers;
             match key {
@@ -213,6 +240,20 @@ impl Shell {
                 changed = true;
             }
         }
+        // Filter only after modifiers have been stamped onto events above. This removes
+        // Android key-repeat DOWN events for Ctrl+V entirely (a fake RELEASE would be unsafe).
+        raw.events.retain(|event| {
+            !matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::V,
+                    pressed: true,
+                    repeat: true,
+                    modifiers,
+                    ..
+                } if modifiers.ctrl
+            )
+        });
         if changed {
             raw.events.push(egui::Event::ModifiersChanged(self.modifiers));
         }

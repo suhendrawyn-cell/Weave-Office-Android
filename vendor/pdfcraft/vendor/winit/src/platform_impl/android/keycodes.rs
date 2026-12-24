@@ -224,6 +224,27 @@ pub fn character_map_and_combine_key(
 pub fn to_logical(key_char: Option<KeyMapChar>, keycode: Keycode) -> Key {
     use android_activity::input::Keycode::*;
 
+    // Navigation keys from external Android keyboards must not be interpreted via a
+    // device-specific KeyCharacterMap. Some tablet keyboards report arrow keys as
+    // printable characters there, which prevents the editor from receiving navigation.
+    match keycode {
+        DpadLeft => return Key::Named(NamedKey::ArrowLeft),
+        DpadRight => return Key::Named(NamedKey::ArrowRight),
+        DpadUp => return Key::Named(NamedKey::ArrowUp),
+        DpadDown => return Key::Named(NamedKey::ArrowDown),
+        _ => {}
+    }
+
+    // Navigation and editing keys must never be converted to printable characters by a
+    // device-specific KeyCharacterMap (common with external Android keyboards).
+    match keycode {
+        DpadLeft => return Key::Named(NamedKey::ArrowLeft),
+        DpadRight => return Key::Named(NamedKey::ArrowRight),
+        DpadUp => return Key::Named(NamedKey::ArrowUp),
+        DpadDown => return Key::Named(NamedKey::ArrowDown),
+        _ => {}
+    }
+
     let native = NativeKey::Android(keycode.into());
 
     match key_char {

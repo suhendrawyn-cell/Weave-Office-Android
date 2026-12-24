@@ -122,10 +122,15 @@ impl WeaveApp {
             .is_some_and(|document| document.editor.blocks_host_navigation())
     }
     pub fn new(cc: &eframe::CreationContext<'_>, files: Vec<PathBuf>) -> Self {
-        let settings = std::fs::read(settings_path())
+        let mut settings = std::fs::read(settings_path())
             .ok()
             .and_then(|b| serde_json::from_slice::<Settings>(&b).ok())
             .unwrap_or_default();
+        // Older installs stored Simplified Chinese as the default. Migrate that preference
+        // to English so the new two-language selector starts in the requested default.
+        if settings.language == UiLanguage::ZhHans {
+            settings.language = UiLanguage::En;
+        }
         language::set_current(settings.language);
         // One scan of the installed fonts serves every editor's font lists and lookups.
         weave_system_fonts::start_scan();
@@ -2845,10 +2850,10 @@ mod tests {
     fn shared_language_settings_migrate_and_round_trip() {
         let legacy: Settings =
             serde_json::from_value(json!({"theme":"dark", "scale":1.25})).unwrap();
-        assert_eq!(legacy.language, UiLanguage::ZhHans);
+        assert_eq!(legacy.language, UiLanguage::En);
         let invalid: Settings =
             serde_json::from_value(json!({"theme":"dark", "language":"fr"})).unwrap();
-        assert_eq!(invalid.language, UiLanguage::ZhHans);
+        assert_eq!(invalid.language, UiLanguage::En);
         assert_eq!(invalid.theme, "dark");
         let saved = Settings {
             language: UiLanguage::En,

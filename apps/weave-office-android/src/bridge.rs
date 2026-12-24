@@ -132,6 +132,18 @@ impl Bridge {
         fs::read_to_string(self.root.join("clip.txt")).ok()
     }
 
+    /// An image copied in another Android app, staged by the Activity as encoded image bytes.
+    /// Refuse oversized files before reading them into memory.
+    pub fn clipboard_picture(&self) -> Option<Vec<u8>> {
+        const MAX_CLIPBOARD_IMAGE_BYTES: u64 = 200 << 20;
+        let path = self.root.join("clip-picture.bin");
+        let metadata = fs::metadata(&path).ok()?;
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_CLIPBOARD_IMAGE_BYTES {
+            return None;
+        }
+        fs::read(path).ok()
+    }
+
     /// Whether the pointer in use is a stylus or its eraser, as the Activity last reported it.
     ///
     /// winit's Android backend turns every MotionEvent into a touch, with no tool type, so the
