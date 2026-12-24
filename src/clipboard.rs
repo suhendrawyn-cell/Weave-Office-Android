@@ -22,6 +22,8 @@ pub mod android {
         pub set: Box<dyn Fn(&str) -> i64 + Send + Sync>,
         pub get: Box<dyn Fn() -> Option<String> + Send + Sync>,
         pub revision: Box<dyn Fn() -> i64 + Send + Sync>,
+        /// Read an encoded image copied to Android's system clipboard, if present.
+        pub get_picture: Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
     }
 
     static CLIPBOARD: OnceLock<Clipboard> = OnceLock::new();
@@ -75,6 +77,17 @@ enum Payload {
 impl Clipboard {
     pub fn text(&self) -> Option<String> {
         self.0.borrow_mut().text()
+    }
+
+    /// Encoded image bytes from Android's system clipboard, if available.
+    #[cfg(target_os = "android")]
+    pub fn picture_bytes(&self) -> Option<Vec<u8>> {
+        android::get().and_then(|clipboard| (clipboard.get_picture)())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn picture_bytes(&self) -> Option<Vec<u8>> {
+        None
     }
 
     pub fn html(&self) -> Option<String> {
