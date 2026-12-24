@@ -203,12 +203,27 @@ impl Shell {
         for event in &mut raw.events {
             let egui::Event::Key { key, physical_key, pressed, repeat, modifiers, .. } = event else { continue };
 
+            // Diagnostic: record Android arrow-key events before normalization so we can
+            // distinguish missing platform events from incorrect logical-key mapping.
+            if matches!(*key, egui::Key::ArrowLeft | egui::Key::ArrowRight)
+                || matches!(physical_key, Some(egui::Key::ArrowLeft | egui::Key::ArrowRight))
+            {
+                log::info!(
+                    "android-arrow before: logical={key:?} physical={physical_key:?} pressed={pressed} repeat={repeat}"
+                );
+            }
+
             // Some Android keyboard layouts report a printable logical key for navigation
             // keys. Prefer the physical arrow key whenever Android supplies one.
             if let Some(physical) = physical_key {
                 if matches!(physical, egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown) {
                     *key = *physical;
                 }
+            }
+            if matches!(*key, egui::Key::ArrowLeft | egui::Key::ArrowRight) {
+                log::info!(
+                    "android-arrow after: logical={key:?} physical={physical_key:?} pressed={pressed} repeat={repeat}"
+                );
             }
             *modifiers = self.modifiers;
             let mut state = self.modifiers;
