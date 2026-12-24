@@ -378,7 +378,7 @@ public class WeaveOfficeActivity extends GameActivity {
 
     // ---- Clipboard -------------------------------------------------------------------------
 
-    /** Publish the system clipboard's text to the bridge (the app's paste reads it). */
+    /** Publish text and, when available, an image URI from the system clipboard. */
     private void writeClipboard() {
         android.content.ClipboardManager clipboard =
                 (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -386,11 +386,20 @@ public class WeaveOfficeActivity extends GameActivity {
             return;
         }
         String text = "";
+        Uri imageUri = null;
         ClipData clip = clipboard.getPrimaryClip();
         if (clip != null && clip.getItemCount() > 0) {
-            CharSequence value = clip.getItemAt(0).coerceToText(this);
+            ClipData.Item item = clip.getItemAt(0);
+            CharSequence value = item.coerceToText(this);
             if (value != null) {
                 text = value.toString();
+            }
+            Uri candidate = item.getUri();
+            if (candidate != null) {
+                String type = getContentResolver().getType(candidate);
+                if (type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("image/")) {
+                    imageUri = candidate;
+                }
             }
         }
         try {
@@ -402,7 +411,54 @@ public class WeaveOfficeActivity extends GameActivity {
                 Log.w(TAG, "clipboard: rename failed");
             }
         } catch (Exception e) {
-            Log.e(TAG, "clipboard", e);
+            Log.e(TAG, "clipboard text", e);
+        }
+
+        File picture = new File(bridge, "clip-picture.bin");
+        if (imageUri == null) {
+            //noinspection ResultOfMethodCallIgnored
+            picture.delete();
+            //noinspection ResultOfMethodCallIgnored
+            new File(bridge, "clip-picture.bin.tmp").delete();
+        } else {
+            // Don't let an image from the previous clipboard entry survive while this one loads.
+            //noinspection ResultOfMethodCallIgnored
+            picture.delete();
+            final Uri source = imageUri;
+            io.execute(() -> writeClipboardPicture(source));
+        }
+    }
+
+    /** Stage an Android clipboard image URI for Rust; never read an unbounded image into memory. */
+    private void writeClipboardPicture(Uri uri) {
+        File tmp = new File(bridge, "clip-picture.bin.tmp");
+        File dest = new File(bridge, "clip-picture.bin");
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(tmp)) {
+            if (in == null) {
+                throw new IOException("clipboard image provider returned no data");
+            }
+            copyLimited(in, out, 200L << 20);
+            if (!tmp.renameTo(dest)) {
+                throw new IOException("couldn't publish clipboard image");
+            }
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            Log.w(TAG, "clipboard image", e);
+        }
+    }
+
+    private static void copyLimited(InputStream in, OutputStream out, long limit) throws IOException {
+        byte[] buffer = new byte[64 * 1024];
+        long total = 0;
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            total += n;
+            if (total > limit) {
+                throw new IOException("clipboard image exceeds 200 MB");
+            }
+            out.write(buffer, 0, n);
         }
     }
 
