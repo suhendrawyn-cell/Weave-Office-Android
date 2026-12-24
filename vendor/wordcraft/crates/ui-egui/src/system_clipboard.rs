@@ -98,16 +98,17 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
         app.session.pending_move = None;
         return None;
     }
-    // Android and some desktop hosts expose image-only clipboard entries without text. Try the
-    // native picture service before treating that clipboard as empty.
-    if !o.contains_key("text")
+    // Android's paste event can carry an empty string even when the clipboard contains only
+    // an image. Treat absent and empty text alike, so the native picture service gets a chance.
+    let no_text = o.get("text").and_then(Value::as_str).is_none_or(str::is_empty);
+    if no_text
         && id == "edit.paste"
         && app.session.math.is_none()
         && let Some(result) = paste_picture::paste(app)
     {
         return Some(result);
     }
-    if !o.contains_key("text")
+    if no_text
         && let Some(text) = app
             .services
             .clipboard_text
@@ -434,6 +435,27 @@ mod tests {
         a.run("edit.paste", json!({})).unwrap();
         assert_eq!(first_para(&a), "bold");
         assert!(bold_at(&a, 0), "the RTF's bold, not the oversized HTML");
+    }
+
+    /// Some Android paste events carry an explicit empty string for an image-only clipboard.
+    /// That must still invoke the host picture service instead of falling through as empty text.
+    #[test]
+    fn empty_paste_event_uses_image_only_clipboard() {
+        let services = Services {
+            clipboard_picture: Some(Box::new(|| Some(ClipboardPicture::Pixels {
+                width: 4,
+                height: 4,
+                rgba: vec![200; 4 * 4 * 4],
+            }))),
+            clipboard_text: Some(Box::new(|| Some(String::new()))),
+            ..Default::default()
+        };
+        let mut a = app(services);
+        let mut params = serde_json::json!({"text": ""});
+        let result = fill(&mut a, "edit.paste", &mut params);
+        assert!(result.is_some(), "an empty paste event should paste the image");
+        result.unwrap().unwrap();
+        assert_eq!(a.session.doc.media.len(), 1);
     }
 
     /// Paste Special lists a picture on the system clipboard and pastes it.
