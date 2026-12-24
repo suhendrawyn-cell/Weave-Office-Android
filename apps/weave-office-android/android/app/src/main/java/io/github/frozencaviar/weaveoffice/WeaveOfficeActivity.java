@@ -389,26 +389,17 @@ public class WeaveOfficeActivity extends GameActivity {
         }
         final long generation = ++clipboardGeneration;
         String text = "";
-        Uri imageUri = null;
         ClipData clip = clipboard.getPrimaryClip();
-        if (clip != null && clip.getItemCount() > 0) {
-            ClipData.Item item = clip.getItemAt(0);
-            CharSequence value = item.coerceToText(this);
+        Uri imageUri = findClipboardImageUri(clip);
+        if (clip != null && clip.getItemCount() > 0 && imageUri == null) {
+            CharSequence value = clip.getItemAt(0).coerceToText(this);
             if (value != null) {
                 text = value.toString();
             }
-            Uri candidate = item.getUri();
-            if (candidate != null) {
-                String type = getContentResolver().getType(candidate);
-                android.content.ClipDescription description = clipboard.getPrimaryClipDescription();
-                if ((type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("image/"))
-                        || (description != null && description.hasMimeType("image/*"))) {
-                    imageUri = candidate;
-                    // coerceToText() can turn an image URI into a content:// string. That is not
-                    // user text and must not win over the picture paste path.
-                    text = "";
-                }
-            }
+        }
+        if (imageUri != null) {
+            // A copied image is not text, even when Android can coerce its URI to a string.
+            text = "";
         }
         try {
             File tmp = new File(bridge, "clip.txt.tmp");
@@ -435,6 +426,49 @@ public class WeaveOfficeActivity extends GameActivity {
             final Uri source = imageUri;
             io.execute(() -> writeClipboardPicture(source, generation));
         }
+    }
+
+    /**
+     * Find an image URI anywhere in the Android clip. Some providers put the image after a
+     * textual label, and some expose the stream through an Intent item rather than getUri().
+     */
+    private Uri findClipboardImageUri(ClipData clip) {
+        if (clip == null) {
+            return null;
+        }
+        android.content.ClipDescription description = clip.getDescription();
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            ClipData.Item item = clip.getItemAt(i);
+            Uri candidate = item.getUri();
+            if (candidate == null && item.getIntent() != null) {
+                try {
+                    candidate = item.getIntent().getParcelableExtra(Intent.EXTRA_STREAM);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "clipboard image intent", e);
+                }
+            }
+            if (candidate == null && item.getText() != null) {
+                String value = item.getText().toString().trim();
+                if (value.startsWith("content://")) {
+                    candidate = Uri.parse(value);
+                }
+            }
+            if (candidate == null || !"content".equalsIgnoreCase(candidate.getScheme())) {
+                continue;
+            }
+            String type = null;
+            try {
+                type = getContentResolver().getType(candidate);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "clipboard image type", e);
+            }
+            boolean imageType = type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("image/");
+            boolean imageDescription = description != null && description.hasMimeType("image/*");
+            if (imageType || imageDescription) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /** Stage an Android clipboard image URI for Rust; never read an unbounded image into memory. */
