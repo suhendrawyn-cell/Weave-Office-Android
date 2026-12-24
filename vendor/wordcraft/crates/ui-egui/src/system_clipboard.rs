@@ -93,6 +93,15 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
         app.session.pending_move = None;
         return None;
     }
+    // Android and some desktop hosts expose image-only clipboard entries without text. Try the
+    // native picture service before treating that clipboard as empty.
+    if !o.contains_key("text")
+        && id == "edit.paste"
+        && app.session.math.is_none()
+        && let Some(result) = paste_picture::paste(app)
+    {
+        return Some(result);
+    }
     if !o.contains_key("text")
         && let Some(text) = app
             .services
