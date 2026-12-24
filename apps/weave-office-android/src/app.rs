@@ -210,10 +210,6 @@ impl Shell {
                     *key = *physical;
                 }
             }
-            if matches!(physical_key, Some(egui::Key::ArrowLeft | egui::Key::ArrowRight)) {
-                tracing::info!("External keyboard arrow: logical={key:?} physical={physical_key:?} pressed={pressed} repeat={repeat}");
-            }
-
             *modifiers = self.modifiers;
             let mut state = self.modifiers;
             match key {
