@@ -113,10 +113,13 @@ impl Bridge {
 
     /// Put text on the system clipboard; returns a revision that changes with it.
     pub fn set_clipboard(&self, text: &str) -> i64 {
+        // Capture the revision before publishing the request. The Activity can process the
+        // request on its main-thread poll immediately; reading the baseline afterwards can
+        // miss that update and needlessly wait for the full timeout.
+        let before = self.clipboard_revision();
         let _ = write_then_rename(&self.root.join("clip-set.txt"), text.as_bytes());
         // The Activity publishes the new clipboard (it writes clip.txt when it changes); wait
         // for that so the revision the host stores is the one the system now has.
-        let before = self.clipboard_revision();
         for _ in 0..30 {
             std::thread::sleep(std::time::Duration::from_millis(10));
             let now = self.clipboard_revision();
