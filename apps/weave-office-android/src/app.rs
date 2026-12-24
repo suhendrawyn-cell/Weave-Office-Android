@@ -61,6 +61,10 @@ fn run(android: AndroidApp) -> Result<(), String> {
             let bridge = bridge.clone();
             Box::new(move || bridge.clipboard_revision())
         },
+        get_picture: {
+            let bridge = bridge.clone();
+            Box::new(move || bridge.clipboard_picture())
+        },
     });
     weave_office::file_dialog::android::install(weave_office::file_dialog::android::Picker {
         request: {
