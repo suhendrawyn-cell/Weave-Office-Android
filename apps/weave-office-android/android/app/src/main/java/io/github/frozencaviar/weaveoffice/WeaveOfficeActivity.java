@@ -397,8 +397,13 @@ public class WeaveOfficeActivity extends GameActivity {
             Uri candidate = item.getUri();
             if (candidate != null) {
                 String type = getContentResolver().getType(candidate);
-                if (type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("image/")) {
+                android.content.ClipDescription description = clipboard.getPrimaryClipDescription();
+                if ((type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("image/"))
+                        || (description != null && description.hasMimeType("image/*"))) {
                     imageUri = candidate;
+                    // coerceToText() can turn an image URI into a content:// string. That is not
+                    // user text and must not win over the picture paste path.
+                    text = "";
                 }
             }
         }
