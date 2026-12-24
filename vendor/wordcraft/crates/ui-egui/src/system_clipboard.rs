@@ -32,10 +32,15 @@ pub(crate) fn publish_hosted(app: &mut WordApp, id: &str) -> Result<bool, String
     }
     let (fragment, result) = app.session.preview_copy().map_err(|e| e.to_string())?;
     let s = |key: &str| result.get(key).and_then(Value::as_str).unwrap_or("");
-    if s("text").is_empty() && s("html").is_empty() {
-        return Ok(true);
-    }
-    let Some(fragment) = fragment else { return Err("could not prepare the clipboard".into()) };
+    // A hosted fragment may contain only an image or other non-text objects. Do not
+    // discard it just because its plain-text and HTML projections are empty.
+    let Some(fragment) = fragment else {
+        return if s("text").is_empty() && s("html").is_empty() {
+            Ok(true)
+        } else {
+            Err("could not prepare the clipboard".into())
+        };
+    };
     if app.services.set_clipboard_fragment.as_ref().is_some_and(|write| write(&fragment, s("html"), s("text"), s("mathml"))) {
         Ok(true)
     } else {

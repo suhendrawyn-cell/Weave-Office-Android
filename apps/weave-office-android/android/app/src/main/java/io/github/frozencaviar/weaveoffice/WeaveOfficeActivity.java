@@ -55,6 +55,8 @@ public class WeaveOfficeActivity extends GameActivity {
     private static final int REQ_SAVE = 1002;
 
     private File bridge;
+    /** Invalidates in-flight clipboard image reads when the clipboard changes. */
+    private volatile long clipboardGeneration = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private long pendingId = -1;
@@ -385,6 +387,7 @@ public class WeaveOfficeActivity extends GameActivity {
         if (clipboard == null) {
             return;
         }
+        final long generation = ++clipboardGeneration;
         String text = "";
         Uri imageUri = null;
         ClipData clip = clipboard.getPrimaryClip();
@@ -430,13 +433,13 @@ public class WeaveOfficeActivity extends GameActivity {
             //noinspection ResultOfMethodCallIgnored
             picture.delete();
             final Uri source = imageUri;
-            io.execute(() -> writeClipboardPicture(source));
+            io.execute(() -> writeClipboardPicture(source, generation));
         }
     }
 
     /** Stage an Android clipboard image URI for Rust; never read an unbounded image into memory. */
-    private void writeClipboardPicture(Uri uri) {
-        File tmp = new File(bridge, "clip-picture.bin.tmp");
+    private void writeClipboardPicture(Uri uri, long generation) {
+        File tmp = new File(bridge, "clip-picture-" + generation + ".tmp");
         File dest = new File(bridge, "clip-picture.bin");
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(tmp)) {
@@ -444,13 +447,19 @@ public class WeaveOfficeActivity extends GameActivity {
                 throw new IOException("clipboard image provider returned no data");
             }
             copyLimited(in, out, 200L << 20);
+            // A newer clipboard event may have arrived while the provider was streaming.
+            // Never publish stale bytes over the newer clipboard entry.
+            if (generation != clipboardGeneration) {
+                return;
+            }
             if (!tmp.renameTo(dest)) {
                 throw new IOException("couldn't publish clipboard image");
             }
         } catch (Exception e) {
+            Log.w(TAG, "clipboard image", e);
+        } finally {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
-            Log.w(TAG, "clipboard image", e);
         }
     }
 

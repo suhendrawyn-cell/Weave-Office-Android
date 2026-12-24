@@ -32,7 +32,7 @@ impl Editor {
         password: Option<&str>,
     ) -> Result<Self, String> {
         let mut app = pdfcraft_ui_egui::PdfCraftApp::new();
-        app.language = language::current().code().into();
+        app.language = language::current().editor_code().into();
         app.enable_hosted();
         app.hosted_open_bytes_with_password(name, bytes, password)?;
         Ok(Self::Pdf(Box::new(app)))
@@ -86,7 +86,7 @@ impl Editor {
                         }));
                 }
                 let mut app = wordcraft_ui_egui::WordApp::new(session, services);
-                app.ui.language = language::current().code().into();
+                app.ui.language = language::current().editor_code().into();
                 app.enable_hosted();
                 Self::Word(Box::new(app))
             }
@@ -151,7 +151,7 @@ impl Editor {
                 let mut app = gridcraft_ui_egui::SheetApp::new(session, services);
                 app.ui.language = match language::current() {
                     UiLanguage::ZhHans => gridcraft_ui_egui::i18n::Language::Zh,
-                    UiLanguage::En => gridcraft_ui_egui::i18n::Language::En,
+                    UiLanguage::En | UiLanguage::Id => gridcraft_ui_egui::i18n::Language::En,
                 };
                 app.enable_hosted();
                 Self::Sheet(Box::new(app))
@@ -187,12 +187,12 @@ impl Editor {
                 }
                 let mut app = deckcraft_ui_egui::SlideApp::new(session, services);
                 app.enable_hosted();
-                app.set_hosted_language(language::current().code());
+                app.set_hosted_language(language::current().editor_code());
                 Self::Slides(Box::new(app))
             }
             DocumentKind::Pdf => {
                 let mut app = pdfcraft_ui_egui::PdfCraftApp::new();
-                app.language = language::current().code().into();
+                app.language = language::current().editor_code().into();
                 app.enable_hosted();
                 if let Some(path) = path {
                     app.hosted_open(path)?;
@@ -206,7 +206,7 @@ impl Editor {
                     Some(path) => weave_text_editor::TextApp::open(text_kind(kind), path)?,
                     None => weave_text_editor::TextApp::new(text_kind(kind)),
                 };
-                app.set_language_code(language::current().code());
+                app.set_language_code(language::current().editor_code());
                 Self::TextFile(Box::new(app))
             }
             DocumentKind::RichText => {
@@ -214,7 +214,7 @@ impl Editor {
                     Some(path) => weave_rich_editor::RichApp::open(path)?,
                     None => weave_rich_editor::RichApp::new(),
                 };
-                app.set_language_code(language::current().code());
+                app.set_language_code(language::current().editor_code());
                 let (read_html, read_text, write) =
                     (clipboard.clone(), clipboard.clone(), clipboard.clone());
                 app.set_clipboard(weave_rich_editor::ClipboardHooks {
@@ -229,17 +229,17 @@ impl Editor {
     /// Apply the host preference without running logic or changing document/proofing state.
     pub fn set_interface_language(&mut self, language: UiLanguage) {
         match self {
-            Self::Word(app) => app.ui.language = language.code().into(),
+            Self::Word(app) => app.ui.language = language.editor_code().into(),
             Self::Sheet(app) => {
                 app.ui.language = match language {
                     UiLanguage::ZhHans => gridcraft_ui_egui::i18n::Language::Zh,
-                    UiLanguage::En => gridcraft_ui_egui::i18n::Language::En,
+                    UiLanguage::En | UiLanguage::Id => gridcraft_ui_egui::i18n::Language::En,
                 }
             }
-            Self::Slides(app) => app.set_hosted_language(language.code()),
-            Self::Pdf(app) => app.language = language.code().into(),
-            Self::TextFile(app) => app.set_language_code(language.code()),
-            Self::Rich(app) => app.set_language_code(language.code()),
+            Self::Slides(app) => app.set_hosted_language(language.editor_code()),
+            Self::Pdf(app) => app.language = language.editor_code().into(),
+            Self::TextFile(app) => app.set_language_code(language.editor_code()),
+            Self::Rich(app) => app.set_language_code(language.editor_code()),
         }
     }
     pub fn proofing_status(&self) -> Option<String> {
