@@ -151,7 +151,9 @@ impl Bridge {
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|duration| duration.as_millis() as i64)
+            // Keep sub-millisecond precision: two clipboard changes can happen within
+            // one millisecond, and a millisecond timestamp would make the revision look stale.
+            .map(|duration| duration.as_nanos() as i64)
             .unwrap_or(0)
     }
 
