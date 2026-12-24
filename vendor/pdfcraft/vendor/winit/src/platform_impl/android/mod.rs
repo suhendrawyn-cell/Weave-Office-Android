@@ -437,10 +437,12 @@ impl<T: 'static> EventLoop<T> {
                         // Diagnostic trace for external keyboards: OEMs may translate
                         // navigation keys to unexpected Android keycodes.
                         tracing::info!(
-                            "Android key input: code={keycode:?} action={:?} device={} meta={:#x}",
+                            "Android key input: code={keycode:?} action={:?} device={} scan={} meta={:#x} repeat={}",
                             key.action(),
                             key.device_id(),
-                            key.meta_state()
+                            key.scan_code(),
+                            key.meta_state(),
+                            key.repeat_count()
                         );
                         let state = match key.action() {
                             KeyAction::Down => event::ElementState::Pressed,
