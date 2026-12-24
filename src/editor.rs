@@ -67,6 +67,10 @@ impl Editor {
                 let clip = clipboard.clone();
                 services.clipboard_rtf = Some(Box::new(move || clip.rtf()));
                 let clip = clipboard.clone();
+                services.clipboard_picture = Some(Box::new(move || {
+                    clip.picture_bytes().map(wordcraft_ui_egui::paste_picture::encoded_picture)
+                }));
+                let clip = clipboard.clone();
                 services.set_clipboard_html = Some(Box::new(move |html, text, mathml| {
                     clip.write_rich(html, text, mathml)
                 }));
